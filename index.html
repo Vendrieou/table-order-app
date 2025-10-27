@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full bg-gray-100">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Delightful Ordering</title>
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+
+    <!-- Alpine.js (with defer) -->
+    <!-- FIX: Added 'defer' to ensure Alpine.js runs after the page is parsed -->
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js" defer></script>
+
+    <!-- HTMX -->
+    <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+
+    <!-- Midtrans Snap.js -->
+    <script type="text/javascript" src="https://app.sandbox.midtrans.com/snap/snap.js"
+        data-client-key="YOUR_CLIENT_KEY_HERE"></script>
+
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+        xintegrity="sha512-DTOQO9RWCH3ppGqcWaEA1BIZOC6xxalwEsw9c2QQeAIftl+Vegovlnee1c9QX4TctnWMn13TZye+giMm8e2LwA=="
+        crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+    <style>
+        /* Custom scrollbar styling for desktop */
+        @media (min-width: 1024px) {
+            ::-webkit-scrollbar {
+                width: 8px;
+            }
+
+            ::-webkit-scrollbar-track {
+                background: #f1f1f1;
+            }
+
+            ::-webkit-scrollbar-thumb {
+                background: #cbd5e1;
+                border-radius: 4px;
+            }
+
+            ::-webkit-scrollbar-thumb:hover {
+                background: #94a3b8;
+            }
+        }
+
+        [x-cloak] {
+            display: none !important;
+        }
+
+        /* Style for the top-shadow on the floating bar */
+        .shadow-lg-top {
+            box-shadow: 0 -10px 15px -3px rgb(0 0 0 / 0.1), 0 -4px 6px -4px rgb(0 0 0 / 0.1);
+        }
+    </style>
+</head>
+
+<body class="font-sans antialiased text-gray-800">
+
+    <div class="flex flex-col lg:flex-row w-full max-w-7xl mx-auto" x-data="orderApp()" x-cloak>
+
+        <!-- =========================== -->
+        <!--  Menu Section (Left Column) -->
+        <!-- =========================== -->
+        <!-- FIX 2: Added pb-24 (padding-bottom) on mobile to make space for the floating bar -->
+        <div class="w-full lg:w-2/3 p-4 sm:p-6 lg:p-10 flex flex-col pb-24 lg:pb-10">
+            <header class="mb-6">
+                <h1 class="text-3xl sm:text-4xl font-extrabold text-indigo-900">Delightful Eats</h1>
+                <p class="text-lg sm:text-xl text-gray-700 mt-2">Explore our menu and build your perfect meal.</p>
+            </header>
+
+            <!-- Search & Filter Controls -->
+            <div class="mb-6 flex flex-col sm:flex-row gap-4 items-center">
+                <div class="relative flex-grow w-full">
+                    <input type="text" x-model="searchTerm" @input.debounce.300ms="loadMenu()"
+                        placeholder="Search menu items..."
+                        class="w-full pl-10 pr-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                    <i class="fa-solid fa-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                </div>
+                <div class="relative w-full sm:w-auto sm:min-w-[180px]">
+                    <select x-model="selectedCategory" @change="loadMenu()"
+                        class="block w-full pl-3 pr-10 py-2 border border-gray-300 rounded-lg shadow-sm focus:ring-indigo-500 focus:border-indigo-500 appearance-none bg-white transition duration-150">
+                        <option value="">All Categories</option>
+                        <template x-for="category in MOCK_CATEGORIES" :key="category">
+                            <option :value="category" x-text="category"></option>
+                        </template>
+                    </select>
+                    <i
+                        class="fa-solid fa-chevron-down absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"></i>
+                </div>
+            </div>
+
+            <!-- Menu Items Grid (HTMX Target) -->
+            <div id="menu-items-container" class="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 flex-grow"
+                hx-get="http://localhost:3000/menu-items-html" hx-trigger="menuUpdate from:body" hx-swap="innerHTML"
+                @htmx:beforeRequest="isLoadingMenu = true" @htmx:afterRequest="isLoadingMenu = false">
+                <!-- Loading Skeleton -->
+                <template x-if="isLoadingMenu">
+                    <div class="col-span-full flex items-center justify-center h-64">
+                        <i class="fa-solid fa-spinner fa-spin-pulse fa-2x text-indigo-600"></i>
+                        <span class="ml-3 text-lg text-gray-600">Loading deliciousness...</span>
+                    </div>
+                </template>
+                <!-- Menu items will be injected here by HTMX from main.py -->
+            </div>
+
+        </div>
+
+        <!-- ============================ -->
+        <!--  Order Section (Right Column) -->
+        <!-- ============================ -->
+        <!-- FIX 2: Added id="order-card" for smooth scrolling -->
+        <div class="w-full lg:w-1/3 p-4 sm:p-6 lg:p-8 mb-20" id="order-card">
+            <!-- On large screens, this column is sticky -->
+            <!-- On mobile, this is just a card that follows the menu -->
+            <!-- <div class="bg-white rounded-xl shadow-2xl lg:sticky lg:top-8 flex flex-col lg:max-h-[calc(100vh-4rem)] overflow-y-auto"> -->
+            <div class="bg-white rounded-xl shadow-2xl flex flex-col">
+                <!-- Message Banner -->
+                <!-- <div x-show="message.text"
+                    :class="{ 
+                        'bg-green-100 border-green-400 text-green-700': message.type === 'success', 
+                        'bg-red-100 border-red-400 text-red-700': message.type === 'error',
+                        'bg-blue-100 border-blue-400 text-blue-700': message.type === 'info'
+                    }"
+                    class="border-b px-4 py-3 relative"
+                    role="alert"
+                    x-transition
+                > -->
+                <div x-show="message.text" transition:enter="transition ease-out duration-300 transform"
+                    x-transition:enter-start="translate-y-2 opacity-0 sm:translate-y-0 sm:translate-x-2"
+                    x-transition:enter-end="translate-y-0 opacity-100 sm:translate-x-0"
+                    x-transition:leave="transition ease-in duration-300" x-transition:leave-start="opacity-100"
+                    x-transition:leave-end="opacity-0" class="fixed bottom-4 right-4 z-50 w-full max-w-md">
+                    <div class="bg-white rounded-lg shadow-xl p-4 border-l-4 relative" :class="{
+                'border-green-500': message.type === 'success', 
+                'border-red-500': message.type === 'error',
+                'border-blue-500': message.type === 'info'
+            }" role="alert">
+                        <div class="absolute top-2 right-2">
+                            <button @click="resetMessage()"
+                                class="p-1.5 rounded-md focus:outline-none focus:ring-2 focus:ring-offset-2" :class="{
+                        'text-green-500 hover:bg-green-100 focus:ring-green-600 focus:ring-offset-white': message.type === 'success',
+                        'text-red-500 hover:bg-red-100 focus:ring-red-600 focus:ring-offset-white': message.type === 'error',
+                        'text-blue-500 hover:bg-blue-100 focus:ring-blue-600 focus:ring-offset-white': message.type === 'info'
+                    }">
+                                <span class="sr-only">Close</span>
+                                <i class="fa-solid fa-times text-sm"></i>
+                            </button>
+                        </div>
+
+                        <div class="flex">
+                            <div class="flex-shrink-0">
+                                <i class="fa-solid" :class="{
+                        'fa-circle-check text-green-500': message.type === 'success',
+                        'fa-circle-exclamation text-red-500': message.type === 'error',
+                        'fa-circle-info text-blue-500': message.type === 'info'
+                    }"></i>
+                            </div>
+                            <div class="ml-3 pr-6">
+                                <p class="text-sm font-semibold text-gray-900" x-text="message.text"></p>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <!-- Main Card Content -->
+                <div class="p-5 sm:p-6 flex-grow flex flex-col">
+
+                    <!-- Mobile-only Step Navigation -->
+                    <nav class="mb-4 lg:hidden" x-show="step !== 'order_confirmed'">
+                        <ul class="flex justify-around text-center border-b border-gray-200">
+                            <li class="flex-1">
+                                <button @click="step = 'cart'"
+                                    :class="{'border-indigo-600 text-indigo-600': step === 'cart', 'border-transparent text-gray-500 hover:text-gray-700': step !== 'cart'}"
+                                    class="py-2 px-4 block focus:outline-none border-b-2 text-sm font-medium transition duration-150">
+                                    Cart & Details
+                                </button>
+                            </li>
+                            <li class="flex-1">
+                                <button @click="step = 'review'"
+                                    :class="{'border-indigo-600 text-indigo-600': step === 'review', 'border-transparent text-gray-500 hover:text-gray-700': step !== 'review'}"
+                                    class="py-2 px-4 block focus:outline-none border-b-2 text-sm font-medium transition duration-150"
+                                    :disabled="!isCartValid">
+                                    Review Order
+                                </button>
+                            </li>
+                        </ul>
+                    </nav>
+
+                    <!-- Steps Container -->
+                    <div class="flex flex-col">
+
+                        <!-- Step 1: Cart & Details -->
+                        <!-- On mobile, this is a distinct step. On desktop, this is combined with review. -->
+                        <div x-show="step === 'cart' || (window.innerWidth >= 1024 && step !== 'order_confirmed')"
+                            class="space-y-6 flex flex-col">
+                            <h2 class="text-2xl font-bold text-gray-900">Your Order</h2>
+
+                            <!-- Customer Details -->
+                            <div class="space-y-4">
+                                <h3 class="text-lg font-semibold text-gray-800">Customer Details</h3>
+                                <div>
+                                    <label for="fullname" class="block text-sm font-medium text-gray-700">Full Name
+                                        <span class="text-red-500">*</span></label>
+                                    <input type="text" id="fullname" x-model.debounce.300ms="customer.fullname"
+                                        placeholder="e.g. Budi Santoso"
+                                        class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                                    <p class="text-red-500 text-sm mt-1"
+                                        x-show="!customer.fullname && customer.hasAttemptedSubmit">Full Name is
+                                        required.</p>
+                                </div>
+                                <div>
+                                    <label for="phone" class="block text-sm font-medium text-gray-700">Phone Number
+                                        <span class="text-red-500">*</span></label>
+                                    <input type="tel" id="phone" x-model.debounce.300ms="customer.phone"
+                                        placeholder="e.g. 08123456789"
+                                        class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 transition duration-150">
+                                    <p class="text-red-500 text-sm mt-1"
+                                        x-show="!customer.phone && customer.hasAttemptedSubmit">Phone Number is
+                                        required.</p>
+                                </div>
+                                <div>
+                                    <label for="address" class="block text-sm font-medium text-gray-700">Delivery
+                                        Address (Optional)</label>
+                                    <textarea id="address" x-model.debounce.300ms="customer.address" rows="2"
+                                        placeholder="e.g. Jl. Merdeka No. 10"
+                                        class="mt-1 block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 transition duration-150"></textarea>
+                                </div>
+                            </div>
+
+                            <!-- Cart Items -->
+                            <!-- This section becomes scrollable on mobile if it gets too long -->
+                            <div class="space-y-3 flex-grow overflow-y-auto max-h-60 sm:max-h-80 lg:max-h-none pr-2">
+                                <h3 class="text-lg font-semibold text-gray-800">Items (<span
+                                        x-text="totalItems"></span>)</h3>
+
+                                <template x-if="totalItems === 0">
+                                    <p class="text-gray-500 text-center py-8">Your cart is empty!</p>
+                                </template>
+
+                                <div class="space-y-4">
+                                    <template x-for="item in Object.values(cart)" :key="item.id">
+                                        <div class="flex items-center justify-between">
+                                            <div class="flex-grow mr-4">
+                                                <p class="font-semibold text-gray-800" x-text="item.name"></p>
+                                                <p class="text-sm text-gray-500"
+                                                    x-text="'Rp ' + item.price.toLocaleString()"></p>
+                                            </div>
+                                            <div class="flex items-center space-x-2">
+                                                <button type="button" @click="removeFromCart(item.id)"
+                                                    class="bg-gray-200 text-gray-700 w-7 h-7 rounded-full flex items-center justify-center hover:bg-gray-300 transition-colors duration-150">
+                                                    <i class="fa-solid fa-minus text-xs"></i>
+                                                </button>
+
+                                                <span class="font-bold text-gray-800 w-8 text-center"
+                                                    x-text="item.quantity"></span>
+
+                                                <button type="button" @click="addToCart(item.id, item.name, item.price)"
+                                                    class="bg-indigo-100 text-indigo-700 w-7 h-7 rounded-full flex items-center justify-center hover:bg-indigo-200 transition-colors duration-150">
+                                                    <i class="fa-solid fa-plus text-xs"></i>
+                                                </button>
+                                            </div>
+                                        </div>
+                                    </template>
+                                </div>
+                            </div>
+
+                            <!-- Promo Code -->
+                            <div class="space-y-3 border-t pt-4">
+                                <h3 class="text-lg font-semibold text-gray-800">Have a Promo Code?</h3>
+                                <div class="flex space-x-2">
+                                    <div class="relative flex-grow">
+                                        <input type="text" x-model.debounce.300ms="promo.code"
+                                            placeholder="Enter promo code"
+                                            class="block w-full px-4 py-2 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 transition duration-150"
+                                            :disabled="promo.isLoading || promo.applied">
+                                        <button type="button" x-show="promo.applied" @click="removePromo()"
+                                            class="absolute right-2 top-1/2 -translate-y-1/2 text-red-500 hover:text-red-700 transition-colors">
+                                            <i class="fa-solid fa-times-circle"></i>
+                                        </button>
+                                    </div>
+                                    <button type="button" @click="applyPromo()"
+                                        :disabled="promo.isLoading || !promo.code || totalItems === 0 || promo.applied"
+                                        class="px-5 py-2 bg-indigo-600 text-white rounded-lg font-semibold shadow hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-75 transition duration-150 disabled:opacity-50 disabled:cursor-not-allowed">
+                                        <span x-show="!promo.isLoading">Apply</span>
+                                        <i x-show="promo.isLoading" class="fa-solid fa-spinner fa-spin-pulse"></i>
+                                    </button>
+                                </div>
+                                <p class="text-sm" x-show="promo.message"
+                                    :class="promo.applied ? 'text-green-600' : 'text-red-600'" x-text="promo.message">
+                                </p>
+                            </div>
+
+                            <!-- Totals -->
+                            <div class="border-t pt-4 space-y-2">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Subtotal</span>
+                                    <span class="text-gray-800 font-medium"
+                                        x-text="'Rp ' + subtotal.toLocaleString()"></span>
+                                </div>
+                                <div class="flex justify-between" x-show="promo.discountAmount > 0" x-transition>
+                                    <span class="text-green-600">Discount (<span x-text="promo.code"></span>)</span>
+                                    <span class="text-green-600 font-medium"
+                                        x-text="'- Rp ' + promo.discountAmount.toLocaleString()"></span>
+                                </div>
+                                <div class="flex justify-between font-bold text-xl mt-2">
+                                    <span class="text-gray-800">Total</span>
+                                    <span class="text-indigo-600" x-text="'Rp ' + netTotal.toLocaleString()"></span>
+                                </div>
+                            </div>
+
+                            <!-- Mobile Action Button (Next Step) -->
+                            <button type="button" @click="goToReview()"
+                                class="w-full bg-indigo-600 text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-75 transition duration-200 ease-in-out mt-auto lg:hidden"
+                                :disabled="!isCartValid" :class="{ 'opacity-50 cursor-not-allowed': !isCartValid }">
+                                Review Order <i class="fa-solid fa-arrow-right ml-2"></i>
+                            </button>
+                        </div>
+
+                        <!-- Step 2: Review Order -->
+                        <!-- This step is hidden on mobile until you click "Review Order" -->
+                        <div x-show="step === 'review'" class="space-y-6 flex flex-col">
+                            <h2 class="text-2xl font-bold text-gray-900">Confirm Your Order</h2>
+
+                            <!-- Review Customer Info -->
+                            <div class="space-y-2 p-4 bg-gray-50 rounded-lg shadow-sm">
+                                <h3 class="font-semibold text-lg text-gray-800 mb-2">Customer Information</h3>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Name:</span>
+                                    <span class="font-medium text-gray-800" x-text="customer.fullname"></span>
+                                </div>
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Phone:</span>
+                                    <span class="font-medium text-gray-800" x-text="customer.phone"></span>
+                                </div>
+                                <div class="flex justify-between" x-show="customer.address">
+                                    <span class="text-gray-600">Address:</span>
+                                    <span class="font-medium text-gray-800 text-right max-w-[60%]"
+                                        x-text="customer.address"></span>
+                                </div>
+                            </div>
+
+                            <!-- Review Order Items -->
+                            <div
+                                class="space-y-3 p-4 bg-gray-50 rounded-lg shadow-sm flex-grow overflow-y-auto max-h-60 pr-2">
+                                <h3 class="font-semibold text-lg text-gray-800 mb-2">Order Items</h3>
+                                <template x-for="item in Object.values(cart)" :key="item.id">
+                                    <div
+                                        class="flex justify-between items-center pb-2 border-b border-gray-200 last:border-b-0 last:pb-0">
+                                        <p class="text-gray-800" x-text="item.name + ' x ' + item.quantity"></p>
+                                        <p class="font-medium text-gray-800"
+                                            x-text="'Rp ' + (item.price * item.quantity).toLocaleString()"></p>
+                                    </div>
+                                </template>
+                            </div>
+
+                            <!-- Review Final Total -->
+                            <div class="border-t pt-4 space-y-2">
+                                <div class="flex justify-between">
+                                    <span class="text-gray-600">Subtotal</span>
+                                    <span class="text-gray-800 font-medium"
+                                        x-text="'Rp ' + subtotal.toLocaleString()"></span>
+                                </div>
+                                <div class="flex justify-between" x-show="promo.discountAmount > 0" x-transition>
+                                    <span class="text-green-600">Discount (<span x-text="promo.code"></span>)</span>
+                                    <span class="text-green-600 font-medium"
+                                        x-text="'- Rp ' + promo.discountAmount.toLocaleString()"></span>
+                                </div>
+                                <div class="flex justify-between font-bold text-2xl mt-2">
+                                    <span class="text-gray-800">Total to Pay</span>
+                                    <span class="text-indigo-600" x-text="'Rp ' + netTotal.toLocaleString()"></span>
+                                </div>
+                            </div>
+
+                            <!-- Payment & Back Buttons -->
+                            <div class="space-y-3 mt-auto">
+                                <button type="button" @click="createOrder()" :disabled="isLoading"
+                                    class="w-full bg-green-600 text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-75 transition duration-200 ease-in-out"
+                                    :class="{ 'opacity-50 cursor-not-allowed': isLoading }">
+                                    <span x-show="!isLoading">Pay with Midtrans <i
+                                            class="fa-solid fa-credit-card ml-2"></i></span>
+                                    <span x-show="isLoading" class="flex items-center justify-center">
+                                        <i class="fa-solid fa-spinner fa-spin-pulse mr-3"></i>
+                                        Processing Payment...
+                                    </span>
+                                </button>
+                                <button type="button" @click="step = 'cart'" :disabled="isLoading"
+                                    class="w-full bg-transparent text-gray-600 px-6 py-2 rounded-lg font-semibold hover:bg-gray-100 transition-colors duration-150 lg:hidden">
+                                    <i class="fa-solid fa-arrow-left mr-2"></i> Back to Cart
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Step 3: Order Confirmed -->
+                        <div x-show="step === 'order_confirmed'"
+                            class="flex flex-col items-center justify-center text-center p-8 h-full">
+                            <i class="fa-solid fa-circle-check text-green-500 text-6xl mb-6 animate-bounce"></i>
+                            <h2 class="text-3xl font-bold text-gray-900 mb-3">Order Confirmed!</h2>
+                            <p class="text-lg text-gray-700 mb-2" x-text="message.text"></p>
+                            <p class="text-gray-500 mb-8">Thank you for your purchase.</p>
+                            <button type="button" @click="resetApp()"
+                                class="bg-indigo-600 text-white px-6 py-3 rounded-lg font-semibold shadow-lg hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-75 transition duration-200 ease-in-out">
+                                Place New Order <i class="fa-solid fa-plus ml-2"></i>
+                            </button>
+                        </div>
+
+                    </div> <!-- End Steps Container -->
+                </div> <!-- End Main Card Content -->
+            </div> <!-- End Order Card -->
+        </div> <!-- End Order Section (Right Column) -->
+
+    </div>
+
+    <script>
+        function orderApp() {
+            return {
+                // --- STATE ---
+                // Determine initial step based on screen size
+                step: window.innerWidth >= 1024 ? 'review' : 'cart', // 'cart' | 'review' | 'order_confirmed'
+                customer: {
+                    fullname: '',
+                    phone: '',
+                    address: '',
+                    hasAttemptedSubmit: false // For validation UI
+                },
+                cart: {}, // e.g., { 'm1': { id: 'm1', name: 'Espresso', price: 22000, quantity: 1 } }
+                promo: {
+                    code: '',
+                    applied: false,
+                    message: '',
+                    isLoading: false,
+                    discountAmount: 0,
+                    netAmount: 0
+                },
+                isLoading: false, // For final checkout button
+                isLoadingMenu: false, // For menu loading state
+                message: {
+                    text: '',
+                    type: ''
+                }, // e.g., { text: 'Order successful!', type: 'success' }
+
+                searchTerm: '',
+                selectedCategory: '',
+                MOCK_CATEGORIES: ['Coffee', 'Pastry', 'Beverage'], // You can fetch this from backend later
+
+                // --- GETTERS (Computed Properties) ---
+                get totalItems() {
+                    return Object.values(this.cart).reduce((total, item) => total + item.quantity, 0);
+                },
+                get subtotal() {
+                    return Object.values(this.cart).reduce((total, item) => total + (item.price * item.quantity),
+                        0);
+                },
+                get netTotal() {
+                    return this.promo.applied ? this.promo.netAmount : this.subtotal;
+                },
+                get isCartValid() {
+                    return this.totalItems > 0 && this.customer.fullname.trim() !== '' && this.customer.phone
+                        .trim() !== '';
+                },
+
+                // --- METHODS ---
+                init() {
+                    // Handle resizing
+                    window.addEventListener('resize', () => {
+                        if (window.innerWidth >= 1024) {
+                            // On desktop, always show the "review" step which contains everything
+                            if (this.step !== 'order_confirmed') {
+                                this.step = 'review';
+                            }
+                        } else {
+                            // On mobile, if we were on 'review', go back to 'cart'
+                            if (this.step === 'review' && this.step !== 'order_confirmed') {
+                                this.step = 'cart';
+                            }
+                        }
+                    });
+
+                    if (window.innerWidth >= 1024) {
+                        this.step = 'review';
+                    } else {
+                        this.step = 'cart';
+                    }
+
+                    this.loadMenu();
+                },
+
+                // FIX 2: NEW METHOD to scroll to the cart on mobile
+                scrollToCart() {
+                    document.getElementById('order-card').scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'start'
+                    });
+                    // Pastikan step 'cart' aktif saat scroll manual
+                    if (this.step !== 'order_confirmed') {
+                        this.step = 'cart';
+                    }
+                },
+
+                resetMessage() {
+                    this.message.text = '';
+                    this.message.type = '';
+                },
+                resetPromo() {
+                    this.promo.applied = false;
+                    this.promo.message = '';
+                    this.promo.discountAmount = 0;
+                    this.promo.netAmount = this.subtotal; // Ensure netTotal recalculates
+                },
+                resetApp() {
+                    this.customer = {
+                        fullname: '',
+                        phone: '',
+                        address: '',
+                        hasAttemptedSubmit: false
+                    };
+                    this.cart = {};
+                    this.promo = {
+                        code: '',
+                        applied: false,
+                        message: '',
+                        isLoading: false,
+                        discountAmount: 0,
+                        netAmount: 0
+                    };
+                    this.isLoading = false;
+                    this.message = {
+                        text: '',
+                        type: ''
+                    };
+                    this.searchTerm = '';
+                    this.selectedCategory = '';
+                    // Set step based on screen size
+                    this.step = window.innerWidth >= 1024 ? 'review' : 'cart';
+                    // Trigger HTMX to reload the menu
+                    this.loadMenu(); // Use loadMenu to reset params
+                },
+
+                addToCart(id, name, price) {
+                    this.resetMessage();
+                    if (this.promo.applied) {
+                        this.resetPromo(); // Changing cart invalidates promo
+                        this.message = {
+                            text: 'Promo reset: Cart changed.',
+                            type: 'info'
+                        };
+                    }
+                    if (this.cart[id]) {
+                        this.cart[id].quantity++;
+                    } else {
+                        this.cart[id] = {
+                            id,
+                            name,
+                            price,
+                            quantity: 1
+                        };
+                    }
+                },
+                removeFromCart(id) {
+                    this.resetMessage();
+                    if (this.promo.applied) {
+                        this.resetPromo(); // Changing cart invalidates promo
+                        this.message = {
+                            text: 'Promo reset: Cart changed.',
+                            type: 'info'
+                        };
+                    }
+                    if (this.cart[id] && this.cart[id].quantity > 1) {
+                        this.cart[id].quantity--;
+                    } else if (this.cart[id]) {
+                        delete this.cart[id];
+                    }
+                },
+                // This is the corrected cart function
+                updateCartQuantity(id, quantity) {
+                    this.resetMessage();
+
+                    // quantity is now the value from x-model (could be number, null)
+
+                    if (this.promo.applied) {
+                        this.resetPromo(); // Changing cart invalidates promo
+                        this.message = {
+                            text: 'Promo reset: Cart changed.',
+                            type: 'info'
+                        };
+                    }
+
+                    // If quantity is null (e.g., empty input), NaN, or less than 1, remove the item
+                    if (quantity === null || isNaN(quantity) || quantity < 1) {
+                        if (this.cart[id]) { // Check if it still exists
+                            delete this.cart[id];
+                        }
+                    } else {
+                        // It's a valid number, but x-model.number might allow decimals
+                        // Let's ensure it's an integer
+                        if (this.cart[id]) {
+                            this.cart[id].quantity = parseInt(quantity);
+                        }
+                    }
+                },
+                loadMenu() {
+                    // This function triggers HTMX to reload the menu with new parameters
+                    const menuContainer = document.getElementById('menu-items-container');
+                    if (menuContainer) {
+                        let url = 'http://localhost:3000/menu-items-html';
+                        const params = new URLSearchParams();
+                        if (this.searchTerm) {
+                            params.append('search', this.searchTerm);
+                        }
+                        if (this.selectedCategory) {
+                            params.append('category', this.selectedCategory);
+                        }
+                        if (params.toString()) {
+                            url += '?' + params.toString();
+                        }
+                        // Update the hx-get attribute and trigger the request
+                        menuContainer.setAttribute('hx-get', url);
+                        htmx.trigger(menuContainer, 'menuUpdate');
+                    }
+                },
+
+                async applyPromo() {
+                    this.resetMessage();
+                    if (!this.promo.code || this.totalItems === 0) {
+                        this.promo.message = 'Please enter a code and add items to cart.';
+                        this.promo.applied = false;
+                        return;
+                    }
+
+                    this.promo.isLoading = true;
+                    this.promo.message = 'Applying promo...';
+                    this.promo.applied = false;
+
+                    try {
+                        const response = await fetch('http://localhost:3000/apply-promo', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify({
+                                promo_code: this.promo.code,
+                                cart: this.cart
+                            })
+                        });
+
+                        const data = await response.json();
+
+                        if (!response.ok) {
+                            throw new Error(data.detail || 'Failed to apply promo');
+                        }
+
+                        this.promo.applied = data.valid;
+                        this.promo.message = data.message;
+                        this.promo.discountAmount = data.discount_amount;
+                        this.promo.netAmount = data.net_amount;
+
+                    } catch (error) {
+                        this.promo.applied = false;
+                        this.promo.message = `Error: ${error.message}`;
+                        this.promo.discountAmount = 0;
+                        this.promo.netAmount = this.subtotal;
+                    } finally {
+                        this.promo.isLoading = false;
+                    }
+                },
+
+                removePromo() {
+                    this.resetPromo();
+                    this.promo.code = ''; // Also clear the input
+                    this.message = {
+                        text: 'Promo code removed.',
+                        type: 'info'
+                    };
+                },
+
+                goToReview() {
+                    this.customer.hasAttemptedSubmit = true; // Trigger validation UI
+                    if (!this.isCartValid) {
+                        this.message = {
+                            text: 'Please fill in required customer details and add items to cart.',
+                            type: 'error'
+                        };
+                        // Scroll to the top of the card to show the message
+                        this.$el.closest('.bg-white').scrollTop = 0;
+                        return;
+                    }
+                    this.resetMessage();
+                    this.step = 'review';
+                    // On mobile, scroll to the top of the card
+                    if (window.innerWidth < 1024) {
+                        document.getElementById('order-card').scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start'
+                        });
+                    }
+                },
+
+                handleMobileAction() {
+                    if (this.step === 'cart') {
+                        this.goToReview();
+                    } else if (this.step === 'review') {
+                        // Pastikan validasi dicek sebelum mencoba membayar
+                        if (!this.isCartValid) {
+                            this.goToReview(); // Ini akan memicu pesan error
+                        } else {
+                            this.createOrder();
+                        }
+                    }
+                },
+
+                async createOrder() {
+                    // Double-check validation
+                    this.customer.hasAttemptedSubmit = true;
+                    if (!this.isCartValid) {
+                        this.message = {
+                            text: 'Please fill in required customer details and add items to cart.',
+                            type: 'error'
+                        };
+                        if (window.innerWidth < 1024) {
+                            this.step = 'cart';
+                        }
+                        // Tambahan: Scroll ke atas kartu untuk melihat pesan error
+                        document.getElementById('order-card').scrollIntoView({
+                            behavior: 'smooth',
+                            block: 'start'
+                        });
+                        return;
+                    }
+
+                    this.isLoading = true;
+                    this.resetMessage();
+
+                    const payload = {
+                        fullname: this.customer.fullname.trim(),
+                        phone: this.customer.phone.trim(),
+                        address: this.customer.address.trim() || null,
+                        cart: this.cart,
+                        promo_code: this.promo.applied ? this.promo.code : null
+                    };
+
+                    try {
+                        const response = await fetch('http://localhost:3000/create-order', {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json'
+                            },
+                            body: JSON.stringify(payload)
+                        });
+
+                        if (!response.ok) {
+                            const errorData = await response.json();
+                            throw new Error(errorData.detail || 'Failed to create order');
+                        }
+
+                        const data = await response.json(); // { token: "...", order_id: "..." }
+
+                        if (typeof window.snap === 'undefined') {
+                            throw new Error("Midtrans Snap.js not loaded. Check your Client Key script tag.");
+                        }
+
+                        window.snap.pay(data.token, {
+                            onSuccess: (result) => {
+                                console.log('Payment success:', result);
+                                this.showMessage(`Payment successful! Your Order ID: ${data.order_id}`,
+                                    'success', 15000);
+                                this.step = 'order_confirmed';
+                                document.getElementById('order-card').scrollIntoView({
+                                    behavior: 'smooth'
+                                });
+                            },
+                            onPending: (result) => {
+                                console.log('Payment pending:', result);
+                                this.showMessage(
+                                    `Order received. Waiting for payment. Order ID: ${data.order_id}`,
+                                    'info', 15000);
+                                this.step = 'order_confirmed';
+                                document.getElementById('order-card').scrollIntoView({
+                                    behavior: 'smooth'
+                                });
+                            },
+                            onError: (error) => {
+                                console.error('Payment error:', error);
+                                this.message = {
+                                    text: 'Payment failed. Please try again.',
+                                    type: 'error'
+                                };
+                                this.isLoading = false;
+                                this.step = 'review'; // Stay on review step
+                            },
+                            onClose: () => {
+                                if (this.step !== 'order_confirmed') {
+                                    this.message = {
+                                        text: 'Payment window closed. You can try again.',
+                                        type: 'info'
+                                    };
+                                    this.isLoading = false; // Re-enable button
+                                }
+                            }
+                        });
+
+                    } catch (error) {
+                        this.isLoading = false;
+                        this.message = {
+                            text: `Order Error: ${error.message}`,
+                            type: 'error'
+                        };
+                        // Tambahan: Scroll ke atas kartu untuk melihat pesan error
+                        this.$el.closest('.bg-white').scrollTop = 0;
+                        console.error('Checkout error:', error);
+                        V
+                    }
+                }
+            };
+        }
+    </script>
+</body>
+
+</html>

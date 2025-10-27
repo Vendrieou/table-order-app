@@ -1,0 +1,7 @@
+fastapi
+uvicorn[standard]
+midtransclient
+pydantic-settings
+SQLAlchemy
+psycopg2-binary
+python-dotenv
